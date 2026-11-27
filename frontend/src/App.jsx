@@ -1046,165 +1046,146 @@ function AttendanceView({
   onRefresh,
 }) {
   const [query, setQuery] = useState("");
+  const [classroomFilter, setClassroomFilter] = useState("all");
+  const [dateFilter, setDateFilter] = useState("all");
+  const [periodFilter, setPeriodFilter] = useState("all");
+  const [sessionFilter, setSessionFilter] = useState("all");
+
+  const classrooms = [...new Set(
+    attendance.map((record) => record.classroom || `Classroom ${record.classroom_id || "—"}`)
+      .filter(Boolean)
+  )].sort();
+
+  const dates = [...new Set(
+    attendance.map((record) => record.date).filter(Boolean)
+  )].sort((a, b) => b.localeCompare(a));
+
+  const periods = [...new Set(
+    attendance.map((record) => record.period_number).filter((value) => value !== null && value !== undefined)
+  )].sort((a, b) => Number(a) - Number(b));
+
+  const sessions = [...new Map(
+    attendance.filter((record) => record.session_id !== null && record.session_id !== undefined)
+      .map((record) => [String(record.session_id), record])
+  ).values()].sort((a, b) => Number(b.session_id) - Number(a.session_id));
 
   const filtered = attendance.filter((record) => {
-    const search = query.toLowerCase();
+    const search = query.trim().toLowerCase();
+    const classroomName = record.classroom || `Classroom ${record.classroom_id || "—"}`;
+    const studentName = record.student_name || record.name || "";
 
-    return (
-      String(record.name || "")
-        .toLowerCase()
-        .includes(search) ||
-      String(record.usn || "")
-        .toLowerCase()
-        .includes(search) ||
-      String(record.date || "")
-        .toLowerCase()
-        .includes(search)
+    const matchesSearch = !search ||
+      String(studentName).toLowerCase().includes(search) ||
+      String(record.usn || "").toLowerCase().includes(search);
+
+    return matchesSearch &&
+      (classroomFilter === "all" || classroomName === classroomFilter) &&
+      (dateFilter === "all" || String(record.date || "") === dateFilter) &&
+      (periodFilter === "all" || String(record.period_number) === periodFilter) &&
+      (sessionFilter === "all" || String(record.session_id) === sessionFilter);
+  });
+
+  const groupedSessions = [...new Map(
+    filtered.map((record) => [
+      String(record.session_id ?? `no-session-${record.date}-${record.period_number}-${record.classroom}`),
+      {
+        session_id: record.session_id,
+        classroom: record.classroom || `Classroom ${record.classroom_id || "—"}`,
+        period_number: record.period_number,
+        date: record.date,
+        records: [],
+      },
+    ])
+  ).values()];
+
+  groupedSessions.forEach((group) => {
+    group.records = filtered.filter((record) =>
+      String(record.session_id ?? `no-session-${record.date}-${record.period_number}-${record.classroom}`) ===
+      String(group.session_id ?? `no-session-${group.date}-${group.period_number}-${group.classroom}`)
     );
   });
 
   return (
-    <Card style={{ marginBottom: 0 }}>
-      <div className="sa-toolbar">
-        <div className="sa-search">
-          <Search size={15} />
-
-          <input
-            placeholder="Search by name or USN"
-            value={query}
-            onChange={(event) =>
-              setQuery(event.target.value)
-            }
-          />
+    <div style={{ display: "grid", gap: 16 }}>
+      <Card style={{ marginBottom: 0 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+          <div>
+            <p className="sa-card-title">Filter attendance records</p>
+            <p className="sa-card-desc">Narrow records by classroom, date, period or individual session.</p>
+          </div>
+          <button className="sa-btn sa-btn-secondary sa-btn-sm" onClick={onRefresh} disabled={loading}>
+            <RefreshCw size={14} className={loading ? "sa-spin" : ""} /> Refresh
+          </button>
         </div>
 
-        <button
-          className="sa-btn sa-btn-secondary"
-          onClick={onRefresh}
-          disabled={loading}
-        >
-          <RefreshCw
-            size={14}
-            className={loading ? "sa-spin" : ""}
-          />
-          Refresh
-        </button>
-      </div>
-
-      {error && (
-        <div
-          style={{
-            padding: "12px 14px",
-            marginBottom: 14,
-            borderRadius: 8,
-            background: "#FDEEEE",
-            color: "#DC2626",
-            fontSize: 13,
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <AlertTriangle size={15} />
-          {error}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+          <div className="sa-search">
+            <Search size={15} />
+            <input placeholder="Search student or USN" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </div>
+          <select className="sa-input" value={classroomFilter} onChange={(event) => setClassroomFilter(event.target.value)}>
+            <option value="all">All classrooms</option>
+            {classrooms.map((room) => <option key={room} value={room}>{room}</option>)}
+          </select>
+          <select className="sa-input" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)}>
+            <option value="all">All dates</option>
+            {dates.map((date) => <option key={date} value={date}>{formatDate(date)}</option>)}
+          </select>
+          <select className="sa-input" value={periodFilter} onChange={(event) => setPeriodFilter(event.target.value)}>
+            <option value="all">All periods</option>
+            {periods.map((period) => <option key={period} value={String(period)}>Period {period}</option>)}
+          </select>
+          <select className="sa-input" value={sessionFilter} onChange={(event) => setSessionFilter(event.target.value)}>
+            <option value="all">All sessions</option>
+            {sessions.map((session) => (
+              <option key={session.session_id} value={String(session.session_id)}>
+                Session #{session.session_id} · {session.classroom || `Classroom ${session.classroom_id || "—"}`} · P{session.period_number ?? "—"}
+              </option>
+            ))}
+          </select>
         </div>
-      )}
 
-      <div className="sa-table-wrap">
-        <table className="sa-table">
-          <thead>
-            <tr>
-              <th>Student</th>
-              <th>USN</th>
-              <th>Date</th>
-              <th>Time</th>
-              <th>Status</th>
-            </tr>
-          </thead>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
+          <span className="sa-cell-muted" style={{ fontSize: 12 }}>Showing {filtered.length} recorded attendance entries across {groupedSessions.length} session(s).</span>
+          <button className="sa-btn sa-btn-secondary sa-btn-sm" onClick={() => { setQuery(""); setClassroomFilter("all"); setDateFilter("all"); setPeriodFilter("all"); setSessionFilter("all"); }}>Clear filters</button>
+        </div>
+      </Card>
 
-          <tbody>
-            {loading && (
-              <tr>
-                <td
-                  colSpan={5}
-                  style={{
-                    textAlign: "center",
-                    padding: 30,
-                  }}
-                >
-                  <Loader2
-                    size={20}
-                    className="sa-spin"
-                    style={{
-                      verticalAlign: "middle",
-                      marginRight: 8,
-                    }}
-                  />
-                  Loading attendance...
-                </td>
-              </tr>
-            )}
+      {error && <Card><div style={{ color: "var(--error)", display: "flex", gap: 8, alignItems: "center" }}><AlertTriangle size={15} />{error}</div></Card>}
 
-            {!loading &&
-              filtered.map((record, index) => (
-                <tr key={record.attendance_id || index}>
-                  <td className="sa-cell-name">
-                    {record.name ||
-                      record.student_name ||
-                      "Unknown"}
-                  </td>
-
-                  <td className="sa-cell-muted">
-                    {record.usn || "—"}
-                  </td>
-
-                  <td className="sa-cell-muted">
-                    {formatDate(
-                      record.date ||
-                        record.attendance_date ||
-                        record.created_at
-                    )}
-                  </td>
-
-                  <td className="sa-cell-muted">
-                    {record.time ||
-                      record.attendance_time ||
-                      "—"}
-                  </td>
-
-                  <td>
-                    <StatusBadge
-                      status={
-                        record.status === "absent"
-                          ? "unknown"
-                          : "present"
-                      }
-                    />
-                  </td>
-                </tr>
-              ))}
-
-            {!loading &&
-              filtered.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="sa-cell-muted"
-                    style={{
-                      textAlign: "center",
-                      padding: "30px 0",
-                    }}
-                  >
-                    {query
-                      ? `No attendance records match "${query}".`
-                      : "No attendance records found."}
-                  </td>
-                </tr>
-              )}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+      {loading ? (
+        <Card><div style={{ textAlign: "center", padding: 30 }}><Loader2 size={20} className="sa-spin" /> Loading attendance...</div></Card>
+      ) : groupedSessions.length === 0 ? (
+        <Card><div className="sa-cell-muted" style={{ textAlign: "center", padding: 30 }}>{attendance.length === 0 ? "No attendance records found." : "No records match the selected filters."}</div></Card>
+      ) : groupedSessions.map((group) => (
+        <Card key={group.session_id ?? `${group.classroom}-${group.date}-${group.period_number}`} style={{ marginBottom: 0 }}>
+          <div className="sa-card-head">
+            <div>
+              <p className="sa-card-title">{group.classroom} · Period {group.period_number ?? "—"}</p>
+              <p className="sa-card-desc">{formatDate(group.date)} · Session #{group.session_id ?? "—"}</p>
+            </div>
+            <span className="sa-badge sa-badge-neutral">{group.records.length} present record(s)</span>
+          </div>
+          <div className="sa-table-wrap">
+            <table className="sa-table">
+              <thead><tr><th>Student</th><th>USN</th><th>Time</th><th>Confidence</th><th>Status</th></tr></thead>
+              <tbody>
+                {group.records.map((record, index) => (
+                  <tr key={record.attendance_id || `${record.student_id}-${index}`}>
+                    <td className="sa-cell-name">{record.student_name || record.name || "Unknown"}</td>
+                    <td className="sa-cell-muted">{record.usn || "—"}</td>
+                    <td className="sa-cell-muted">{record.time || record.attendance_time || "—"}</td>
+                    <td className="sa-cell-muted">{record.confidence != null ? `${Number(record.confidence).toFixed(1)}%` : "—"}</td>
+                    <td><StatusBadge status={String(record.status || "unknown").toLowerCase() === "present" ? "present" : "unknown"} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ))}
+      <p className="sa-cell-muted" style={{ fontSize: 12, margin: 0 }}>This view lists recorded attendance. Students without a PRESENT record are not yet displayed as Absent; that requires a session-wise comparison with the enrolled student list.</p>
+    </div>
   );
 }
 
@@ -2214,6 +2195,303 @@ function ReportsView() {
     </Card>
   );
 }
+/* =========================================================
+   CLASSROOMS VIEW
+========================================================= */
+
+function ClassroomsView() {
+  const [classrooms, setClassrooms] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState({
+    classroom_name: "",
+    capacity: "",
+    camera_source: "",
+  });
+
+  const fetchClassrooms = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/classrooms`
+      );
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || `Server returned ${response.status}`
+        );
+      }
+
+      setClassrooms(
+        Array.isArray(data.classrooms) ? data.classrooms : []
+      );
+    } catch (err) {
+      console.error("Failed to fetch classrooms:", err);
+      setError(
+        "Unable to load classrooms. Check that Flask is running on port 5000."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchClassrooms();
+  }, [fetchClassrooms]);
+
+  function resetForm() {
+    setForm({
+      classroom_name: "",
+      capacity: "",
+      camera_source: "",
+    });
+    setEditingId(null);
+  }
+
+  function startEdit(classroom) {
+    setForm({
+      classroom_name: classroom.classroom_name || "",
+      capacity: classroom.capacity ?? "",
+      camera_source: classroom.camera_source || "",
+    });
+    setEditingId(classroom.classroom_id);
+    setMessage("");
+    setError("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setMessage("");
+
+    const payload = {
+      classroom_name: form.classroom_name.trim(),
+      capacity: form.capacity === "" ? null : Number(form.capacity),
+      camera_source: form.camera_source.trim() || null,
+    };
+
+    if (!payload.classroom_name) {
+      setError("Please enter a classroom name.");
+      setSaving(false);
+      return;
+    }
+
+    if (payload.capacity !== null &&
+        (!Number.isInteger(payload.capacity) || payload.capacity <= 0)) {
+      setError("Capacity must be a positive whole number.");
+      setSaving(false);
+      return;
+    }
+
+    try {
+      const isEditing = editingId !== null;
+      const response = await fetch(
+        isEditing
+          ? `${API_BASE_URL}/api/classrooms/${editingId}`
+          : `${API_BASE_URL}/api/classrooms`,
+        {
+          method: isEditing ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Could not save classroom.");
+      }
+
+      setMessage(data.message || "Classroom saved successfully.");
+      resetForm();
+      await fetchClassrooms();
+    } catch (err) {
+      setError(err.message || "Could not save classroom.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(classroom) {
+    const confirmed = window.confirm(
+      `Delete classroom "${classroom.classroom_name}"? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/classrooms/${classroom.classroom_id}`,
+        { method: "DELETE" }
+      );
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Could not delete classroom.");
+      }
+
+      setMessage(data.message || "Classroom deleted successfully.");
+      await fetchClassrooms();
+    } catch (err) {
+      setError(err.message || "Could not delete classroom.");
+    }
+  }
+
+  return (
+    <>
+      <Card>
+        <div className="sa-card-head">
+          <div>
+            <p className="sa-card-title">
+              {editingId === null ? "Add classroom" : "Edit classroom"}
+            </p>
+            <p className="sa-card-desc">
+              Register a classroom and configure its camera source.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit}>
+          <div className="sa-field-row">
+            <div className="sa-field" style={{ marginBottom: 12 }}>
+              <label className="sa-label">Classroom name *</label>
+              <input
+                className="sa-input"
+                value={form.classroom_name}
+                maxLength={50}
+                placeholder="e.g. Room 4B"
+                onChange={(event) => setForm({ ...form, classroom_name: event.target.value })}
+                required
+              />
+            </div>
+
+            <div className="sa-field" style={{ marginBottom: 12 }}>
+              <label className="sa-label">Capacity</label>
+              <input
+                className="sa-input"
+                type="number"
+                min="1"
+                step="1"
+                value={form.capacity}
+                placeholder="e.g. 60"
+                onChange={(event) => setForm({ ...form, capacity: event.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="sa-field" style={{ marginBottom: 12 }}>
+            <label className="sa-label">Camera source</label>
+            <input
+              className="sa-input"
+              value={form.camera_source}
+              maxLength={255}
+              placeholder="e.g. 0 for webcam or camera URL"
+              onChange={(event) => setForm({ ...form, camera_source: event.target.value })}
+            />
+            <p className="sa-helper">
+              Optional. Enter the camera index or configured stream source.
+            </p>
+          </div>
+
+          {error && <p style={{ color: "var(--error)", margin: "8px 0" }}>{error}</p>}
+          {message && <p style={{ color: "var(--success)", margin: "8px 0" }}>{message}</p>}
+
+          <div className="sa-card-actions">
+            <button className="sa-btn sa-btn-primary" type="submit" disabled={saving}>
+              <Plus size={14} />
+              {saving ? "Saving..." : editingId === null ? "Add classroom" : "Save changes"}
+            </button>
+            {editingId !== null && (
+              <button className="sa-btn sa-btn-secondary" type="button" onClick={resetForm}>
+                Cancel edit
+              </button>
+            )}
+          </div>
+        </form>
+      </Card>
+
+      <Card style={{ marginBottom: 0 }}>
+        <div className="sa-card-head">
+          <div>
+            <p className="sa-card-title">Registered classrooms</p>
+            <p className="sa-card-desc">
+              {classrooms.length} classroom{classrooms.length === 1 ? "" : "s"} registered
+            </p>
+          </div>
+          <button
+            className="sa-btn sa-btn-secondary sa-btn-sm"
+            type="button"
+            onClick={fetchClassrooms}
+            disabled={loading}
+          >
+            <RefreshCw size={13} /> Refresh
+          </button>
+        </div>
+
+        {loading ? (
+          <div style={{ padding: 35, textAlign: "center", color: "var(--text-secondary)" }}>
+            <Loader2 size={22} className="sa-spin" />
+            <p>Loading classrooms...</p>
+          </div>
+        ) : error && classrooms.length === 0 ? (
+          <div style={{ padding: 25, textAlign: "center", color: "var(--error)" }}>
+            {error}
+          </div>
+        ) : classrooms.length === 0 ? (
+          <div className="sa-empty">
+            <div className="sa-empty-icon"><Building2 size={20} /></div>
+            <div className="sa-empty-title">No classrooms yet</div>
+            <p className="sa-empty-sub">Add your first classroom using the form above.</p>
+          </div>
+        ) : (
+          <div className="sa-table-wrap">
+            <table className="sa-table">
+              <thead>
+                <tr>
+                  <th>Classroom</th>
+                  <th>Capacity</th>
+                  <th>Camera source</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {classrooms.map((classroom) => (
+                  <tr key={classroom.classroom_id}>
+                    <td className="sa-cell-name">{classroom.classroom_name}</td>
+                    <td className="sa-cell-muted">{classroom.capacity ?? "—"}</td>
+                    <td className="sa-cell-muted">{classroom.camera_source || "Not configured"}</td>
+                    <td><StatusBadge status={String(classroom.status || "unknown").toLowerCase()} /></td>
+                    <td>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button className="sa-btn sa-btn-secondary sa-btn-sm" type="button" onClick={() => startEdit(classroom)}>
+                          Edit
+                        </button>
+                        <button className="sa-btn sa-btn-danger sa-btn-sm" type="button" onClick={() => handleDelete(classroom)}>
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </>
+  );
+}
+
 /* =========================================================
    EMPTY VIEWS
 ========================================================= */
@@ -3637,19 +3915,17 @@ export default function SmartAttendanceDashboard() {
             />
           )}
 
-         {/* OTHER PAGES */}
+          {/* CLASSROOMS */}
 
-{[
-  'attendance',
-  'classrooms',
-  'sessions'
-].includes(activeNav) && (
+          {activeNav === "classrooms" && (
+            <ClassroomsView />
+          )}
 
-  <EmptyView
-    nav={activeNav}
-  />
+          {/* OTHER PLACEHOLDER PAGES */}
 
-)}
+          {activeNav === "sessions" && (
+            <EmptyView nav={activeNav} />
+          )}
 
 
 {/* REPORTS */}

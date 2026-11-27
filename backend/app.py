@@ -1,6 +1,10 @@
 from flask import Flask, request
 from flask_cors import CORS
 from config import Config
+from flask_cors import CORS
+
+app = Flask(__name__)
+CORS(app)
 from database import db
 from models import (
     Student,
@@ -1832,6 +1836,261 @@ def create_app():
                     str(error)
 
             }, 500
+
+    # =====================================================
+    # ADD CLASSROOM
+    # =====================================================
+
+    @app.route("/api/classrooms", methods=["POST"])
+    def add_classroom():
+
+        try:
+            data = request.get_json(silent=True) or {}
+
+            classroom_name = str(
+                data.get("classroom_name", "")
+            ).strip()
+
+            camera_source = data.get("camera_source")
+            capacity = data.get("capacity")
+
+            if not classroom_name:
+                return {
+                    "success": False,
+                    "message": "Classroom name is required."
+                }, 400
+
+            if len(classroom_name) > 50:
+                return {
+                    "success": False,
+                    "message": "Classroom name cannot exceed 50 characters."
+                }, 400
+
+            existing = Classroom.query.filter_by(
+                classroom_name=classroom_name
+            ).first()
+
+            if existing:
+                return {
+                    "success": False,
+                    "message": "Classroom already exists."
+                }, 409
+
+            if capacity is not None:
+                if isinstance(capacity, bool):
+                    return {
+                        "success": False,
+                        "message": "Capacity must be a positive integer."
+                    }, 400
+
+                try:
+                    capacity = int(capacity)
+                except (TypeError, ValueError):
+                    return {
+                        "success": False,
+                        "message": "Capacity must be a positive integer."
+                    }, 400
+
+                if capacity <= 0:
+                    return {
+                        "success": False,
+                        "message": "Capacity must be greater than zero."
+                    }, 400
+
+            if camera_source is not None:
+                camera_source = str(camera_source).strip() or None
+
+                if camera_source and len(camera_source) > 255:
+                    return {
+                        "success": False,
+                        "message": "Camera source is too long."
+                    }, 400
+
+            classroom = Classroom(
+                classroom_name=classroom_name,
+                camera_source=camera_source,
+                capacity=capacity,
+                status="ACTIVE"
+            )
+
+            db.session.add(classroom)
+            db.session.commit()
+
+            return {
+                "success": True,
+                "message": "Classroom added successfully.",
+                "classroom_id": classroom.classroom_id
+            }, 201
+
+        except Exception as error:
+            db.session.rollback()
+            print("ADD CLASSROOM ERROR:", error)
+
+            return {
+                "success": False,
+                "message": "Unable to add classroom."
+            }, 500
+
+
+    # =====================================================
+    # UPDATE CLASSROOM
+    # =====================================================
+
+    @app.route("/api/classrooms/<int:classroom_id>", methods=["PUT"])
+    def update_classroom(classroom_id):
+
+        try:
+            classroom = db.session.get(
+                Classroom, classroom_id
+            )
+
+            if not classroom:
+                return {
+                    "success": False,
+                    "message": "Classroom not found."
+                }, 404
+
+            data = request.get_json(silent=True) or {}
+
+            if "classroom_name" in data:
+                name = str(data["classroom_name"]).strip()
+
+                if not name or len(name) > 50:
+                    return {
+                        "success": False,
+                        "message": "Enter a valid classroom name (maximum 50 characters)."
+                    }, 400
+
+                duplicate = Classroom.query.filter(
+                    Classroom.classroom_name == name,
+                    Classroom.classroom_id != classroom_id
+                ).first()
+
+                if duplicate:
+                    return {
+                        "success": False,
+                        "message": "Another classroom already uses this name."
+                    }, 409
+
+                classroom.classroom_name = name
+
+            if "camera_source" in data:
+                camera_source = data["camera_source"]
+
+                if camera_source is not None:
+                    camera_source = str(camera_source).strip() or None
+
+                    if camera_source and len(camera_source) > 255:
+                        return {
+                            "success": False,
+                            "message": "Camera source is too long."
+                        }, 400
+
+                classroom.camera_source = camera_source
+
+            if "capacity" in data:
+                capacity = data["capacity"]
+
+                if capacity is not None:
+                    if isinstance(capacity, bool):
+                        return {
+                            "success": False,
+                            "message": "Capacity must be a positive integer."
+                        }, 400
+
+                    try:
+                        capacity = int(capacity)
+                    except (TypeError, ValueError):
+                        return {
+                            "success": False,
+                            "message": "Capacity must be a positive integer."
+                        }, 400
+
+                    if capacity <= 0:
+                        return {
+                            "success": False,
+                            "message": "Capacity must be greater than zero."
+                        }, 400
+
+                classroom.capacity = capacity
+
+            if "status" in data:
+                status = str(data["status"]).strip().upper()
+
+                if status not in ("ACTIVE", "INACTIVE"):
+                    return {
+                        "success": False,
+                        "message": "Status must be ACTIVE or INACTIVE."
+                    }, 400
+
+                classroom.status = status
+
+            db.session.commit()
+
+            return {
+                "success": True,
+                "message": "Classroom updated successfully."
+            }, 200
+
+        except Exception as error:
+            db.session.rollback()
+            print("UPDATE CLASSROOM ERROR:", error)
+
+            return {
+                "success": False,
+                "message": "Unable to update classroom."
+            }, 500
+
+
+    # =====================================================
+    # DELETE CLASSROOM
+    # =====================================================
+
+    @app.route("/api/classrooms/<int:classroom_id>", methods=["DELETE"])
+    def delete_classroom(classroom_id):
+
+        try:
+            classroom = db.session.get(
+                Classroom, classroom_id
+            )
+
+            if not classroom:
+                return {
+                    "success": False,
+                    "message": "Classroom not found."
+                }, 404
+
+            linked_sessions = Session.query.filter_by(
+                classroom_id=classroom_id
+            ).count()
+
+            if linked_sessions > 0:
+                return {
+                    "success": False,
+                    "message": (
+                        "This classroom cannot be deleted because "
+                        "it has linked sessions. Set it to INACTIVE instead."
+                    ),
+                    "linked_sessions": linked_sessions
+                }, 409
+
+            db.session.delete(classroom)
+            db.session.commit()
+
+            return {
+                "success": True,
+                "message": "Classroom deleted successfully."
+            }, 200
+
+        except Exception as error:
+            db.session.rollback()
+            print("DELETE CLASSROOM ERROR:", error)
+
+            return {
+                "success": False,
+                "message": "Unable to delete classroom."
+            }, 500
+
 
     # =====================================================
     # GET SESSIONS
